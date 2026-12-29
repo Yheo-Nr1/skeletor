@@ -189,7 +189,8 @@ git switch -c develop && git push -u origin develop
 ```
 
 Then the repository's own settings: merge method, branch deletion, auto-merge,
-wiki, Dependabot alerts, and secret scanning where the repository is public.
+wiki, Dependabot alerts, secret scanning where the repository is public, and the
+labels Dependabot, the workflows and the capture lanes use.
 They are declared in `scripts/repo_settings.py`, each with its reason.
 `./<cli> settings` lists what differs and `./<cli> settings --apply` writes it
 (an admin token is needed). `./<cli> doctor` reports each one afterwards.
