@@ -5186,6 +5186,128 @@ def owned_gate(workdir: Path) -> List[Result]:
     ]
 
 
+def to_tier_gate(workdir: Path, venv_python: Path) -> List[Result]:
+    """`--to-tier` leaves the tree a fresh scaffold of the lower tier would be, and deletes no edit unasked.
+
+    The oracle is that fresh scaffold, not a list of files: whatever a tier ships next
+    month is covered. The refusals are asserted on an unchanged tree, because each is a
+    run that must write nothing: upward, a live crontab line, and a conflict, which may
+    write what merged but must delete nothing. The crontab is a stub first on `PATH`;
+    its commented line and its line for another checkout are the controls.
+    """
+    started, results = time.time(), []
+    clean = clean_skeletor(workdir)
+    manifest_name = load_scaffolder().MANIFEST_NAME
+    trees = {}
+    for name, tier in (("to-tier", "agentic"), ("to-tier-conflict", "agentic"), ("to-tier-oracle", "core")):
+        tree = trees[name] = workdir / name / "probe"
+        code, output = run(
+            [sys.executable, str(clean / "bin" / "skeletor-new"), str(tree), "--name", "Probe", "--cli", CLI_NAME]
+            + ["--tagline", "t", "--tier", tier],
+            cwd=SKELETOR,
+        )
+        if code != 0:
+            return [Result(f"to-tier: scaffold {tier}", False, time.time() - started, output)]
+    tree, conflicted, oracle = trees.values()
+    (tree / ".venv").symlink_to(venv_python.parents[1])
+    run([str(venv_python), "scripts/git/install_merge_drivers.py"], cwd=tree)
+
+    stub = workdir / "to-tier" / "bin"
+    stub.mkdir()
+    crontab = stub / "crontab"
+
+    def schedule(*lines: str) -> None:
+        crontab.write_text("#!/bin/sh\ncat <<'EOF'\n" + "\n".join(lines) + "\nEOF\n", encoding="utf-8")
+        crontab.chmod(0o755)
+
+    def move(where: Path, *extra: str) -> Tuple[int, str]:
+        return run(
+            [sys.executable, str(clean / "bin" / "skeletor-upgrade"), str(where), *extra],
+            cwd=where,
+            env_extra={"PATH": f"{stub}{os.pathsep}{venv_python.parent}{os.pathsep}{os.environ['PATH']}"},
+        )
+
+    def dirt(where: Path) -> str:
+        return git_in(where, "status", "--porcelain")[1].strip()
+
+    def check(label: str, ok: bool, output: str) -> None:
+        nonlocal started
+        results.append(Result(f"to-tier: {label}", ok, time.time() - started, output))
+        started = time.time()
+
+    line = f"0 3 * * * cd {tree} && ./{CLI_NAME} report repo-report"
+    schedule(f"# {line}", line.replace(str(tree), f"{tree}-other"), f"0 4 * * * cd {tree} && ./{CLI_NAME} check docs")
+
+    kept, dropped = ".claude/agents/tester.agent.md", "scripts/reporting/jobs.py"
+    for rel, text in ((kept, "\nOurs.\n"), (dropped, "\n# ours\n")):
+        with (tree / rel).open("a", encoding="utf-8") as handle:
+            handle.write(text)
+    git_in(tree, "commit", "-am", "chore: edit two files the lower tier does not ship")
+
+    code, output = move(tree, "--to-tier", "agentic")
+    check("a tier that is not lower is refused", code != 0 and "is not below it" in output and not dirt(tree), output)
+
+    code, output = move(tree, "--to-tier", "core", "--dry-run")
+    planned = kept in output and "cli/report.py" in output and "no live crontab line" in output
+    check(
+        "a dry run names what goes and what stays, and writes nothing", code == 0 and planned and not dirt(tree), output
+    )
+
+    quiet = crontab.read_text(encoding="utf-8")
+    schedule(line)
+    code, output = move(tree, "--to-tier", "core")
+    check(
+        "a live crontab line stops it before a byte is written", code == 1 and line in output and not dirt(tree), output
+    )
+    crontab.write_text(quiet, encoding="utf-8")
+
+    code, output = move(tree, "--to-tier", "core", "--drop", dropped)
+
+    def contents(where: Path) -> Dict[str, bytes]:
+        listed = git_in(where, "ls-files", "--cached", "--others", "--exclude-standard")[1].split()
+        return {rel: (where / rel).read_bytes() for rel in listed if (where / rel).is_file() and rel != ".venv"}
+
+    got, want = contents(tree), contents(oracle)
+    differ = sorted(rel for rel in {*got, *want} - {kept, manifest_name} if got.get(rel) != want.get(rel))
+    records = [json.loads((where / manifest_name).read_text(encoding="utf-8")) for where in (tree, oracle)]
+    check(
+        "the result is a fresh core scaffold plus the one edited file nobody named",
+        code == 0 and not differ and kept in got and records[0]["files"] == records[1]["files"],
+        f"exit {code}, differ: {differ}, kept: {kept in got}\n{output}",
+    )
+    leftovers = [rel for rel in ("scripts/reporting", ".claude/skills") if (tree / rel).exists()]
+    check("no emptied directory is left behind", not leftovers, f"{leftovers}")
+    git_in(tree, "add", "-A")
+    git_in(tree, "commit", "-m", "chore: move to core")
+    code, output = move(tree, "--dry-run")
+    check("the next plain upgrade is already current", code == 0 and "already current" in output, output)
+
+    # A line the two tiers render differently, edited: the merge has to conflict there.
+    routed = ".github/DOCS_INDEX.md"
+    lines = (conflicted / routed).read_text(encoding="utf-8").splitlines()
+    lower = set((oracle / routed).read_text(encoding="utf-8").splitlines())
+    index = next(number for number, text in enumerate(lines) if text not in lower)
+    lines[index] += " ours"
+    (conflicted / routed).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    git_in(conflicted, "commit", "-am", "docs: edit a line the tiers disagree about")
+    code, output = move(conflicted, "--to-tier", "core")
+    whole = (conflicted / "cli" / "report.py").exists() and " D " not in f" {dirt(conflicted)}"
+    tier = json.loads((conflicted / manifest_name).read_text(encoding="utf-8"))["args"]
+    check(
+        "a conflict deletes nothing, records nothing, and prints the next command",
+        code == 1 and whole and tier[tier.index("--tier") + 1] == "agentic" and f"--ported-path {routed}" in output,
+        output,
+    )
+    code, output = move(conflicted, "--to-tier", "core", "--ported-path", routed)
+    tier = json.loads((conflicted / manifest_name).read_text(encoding="utf-8"))["args"]
+    check(
+        "that command finishes the move",
+        tier[tier.index("--tier") + 1] == "core" and not (conflicted / "cli" / "report.py").exists(),
+        f"exit {code}\n{output}",
+    )
+    return results
+
+
 def cron_notice_gate(workdir: Path) -> List[Result]:
     """An upgrade that changes the job registry says to recheck the crontab; one that does not, does not.
 
@@ -16890,6 +17012,7 @@ def main() -> int:
         step(lambda: ported_path_gate(fullest, workdir))
         step(lambda: claim_sweep_gate(workdir))
         step(lambda: set_arg_gate(workdir))
+        step(lambda: to_tier_gate(workdir, venv_python))
         step(lambda: prefixed(test_id_gate(fullest, workdir, venv_python)))
         # Not per-tier: it is a question ABOUT the tiers, so it scaffolds its own
         # grid and runs once.
