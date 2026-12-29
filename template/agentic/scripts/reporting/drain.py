@@ -233,8 +233,9 @@ def _parked(job_key: str, issues: list[Issue]) -> str:
     """The clause naming issues whose attempts are spent, or empty: a parked lane must not read as an empty one."""
     if not issues:
         return ""
-    named_ = ", ".join(f"#{each.number}" for each in issues)
-    return f"; parked after {MAX_ATTEMPTS} attempts: {named_} (`./{{CLI}} report {job_key} --issue <n>` retries one)"
+    numbers = ", ".join(f"#{each.number}" for each in issues)
+    retry = f"`./{{CLI}} report {job_key} --issue <n>`"
+    return f"; parked after {MAX_ATTEMPTS} attempts: {numbers} ({retry} retries one)"
 
 
 def run(drain: Drain, *, issue: int | None = None, base_branch: str = "{{BASE_BRANCH}}") -> int:

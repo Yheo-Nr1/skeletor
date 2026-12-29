@@ -12799,7 +12799,16 @@ def green_stamp_gate(workdir: Path, venv_python: Path) -> List[Result]:
     if stamps.exists():
         problems.append("a dirty run wrote a stamp")
     (tree / "uncommitted.txt").unlink()
-    expect("a full run on the clean tree", run(cli, cwd=tree), 0, "Stamped tree")
+    # The shared venv leaves out `time-machine`, which the tree's requirements name: green, and unstamped.
+    expect("a full run over a venv missing a package", run(cli, cwd=tree), 0, "do not match their pins: time-machine")
+    if stamps.exists():
+        problems.append("a run over a venv missing a package wrote a stamp")
+    machine = workdir / "green-stamp" / "packages"
+    pip = [str(venv_python), "-m", "pip", "install", "-q", "--target", str(machine), "time-machine"]
+    if run(pip, cwd=tree)[0] != 0:
+        problems.append("time-machine could not be fetched, so the stamped half was not measured")
+    whole = {"PYTHONPATH": str(machine)}
+    expect("a full run on the clean tree", run(cli, cwd=tree, env_extra=whole), 0, "Stamped tree")
     expect("the push after it", run(push, cwd=tree), 0)
 
     # A second clone holds none of it, and says so where the gate set will.
