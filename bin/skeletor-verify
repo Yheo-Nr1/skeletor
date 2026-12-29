@@ -6415,6 +6415,32 @@ def test_id_gate(tier: str, workdir: Path, venv_python: Path) -> List[Result]:
         )
     )
 
+    # A conflicted module can stop a landed test from importing, so the first run cannot
+    # compare; the `--ported` run must, against the suite the FIRST run found (mind.head).
+    started = time.time()
+    tree, tests, failure = fresh("test-ids-ported")
+    if failure:
+        return results + [failure]
+    plant(tree, tests[0], "\n\ndef test_planted_going_away():\n    pass\n")
+    module = "scripts/lanes.py"
+    (tree / module).write_text((tree / module).read_text(encoding="utf-8") + "\n# an edit\n", encoding="utf-8")
+    record(tree, module, "0" * 64)
+    _, first = apply(tree)
+    saved = tree / "tmp" / "upgrade" / upgrade.IDS_BEFORE_NAME
+    held = saved.exists()
+    _, second = apply(tree, "--ported")
+    results.append(
+        Result(
+            "test IDs: the run that finishes a held-back upgrade compares against the suite before it began",
+            held
+            and not saved.exists()
+            and f"- {Path(tests[0]).name}::test_planted_going_away" in second
+            and "tests-removed: 1" in report_of(tree),
+            time.time() - started,
+            f"--- first ---\n{first[-1500:]}\n--- second ---\n{second}",
+        )
+    )
+
     # `--rehearse` reads the same result out of the applying run's envelope.
     started = time.time()
     tree, tests, failure = fresh("test-ids-rehearse")
@@ -14358,6 +14384,32 @@ def optional_import_gate() -> Result:
     )
 
 
+def bare_cli_in_fences(text: str) -> List[int]:
+    """Line numbers in `text`'s code fences that start a command with the CLI's bare name."""
+    fenced, found = False, []
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif fenced and line.lstrip().startswith("{{CLI}} "):
+            found.append(number)
+    return found
+
+
+def agent_cli_by_path_gate() -> Result:
+    """An agent runs its skills' shell blocks as written, and the CLI is not on PATH (stash-flow: `sf: command not found`)."""
+    started = time.time()
+    files = sorted((SKELETOR / "template").glob("agent-*/**/*.md"))
+    commands, bare = 0, []
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        commands += text.count("./{{CLI}} ")
+        bare += [f"{path.relative_to(SKELETOR)}:{number}" for number in bare_cli_in_fences(text)]
+    seen = bare_cli_in_fences("```bash\n{{CLI}} bug\n```\n{{CLI}} bug\n") == [2]
+    detail = "\n".join(bare) or f"{len(files)} files, {commands} commands by path, planted line seen: {seen}"
+    label = "agent files: every fenced command runs the CLI by path"
+    return Result(label, not bare and bool(commands) and seen, time.time() - started, detail)
+
+
 def checkout_path_literal_gate() -> List[Result]:
     """No file names the author's own path to this checkout.
 
@@ -16839,6 +16891,7 @@ def main() -> int:
             results += unlinted_source_gate(workdir)
             results.append(identity_gate())
             results += checkout_path_literal_gate()
+            results.append(agent_cli_by_path_gate())
             results.append(optional_import_gate())
             results.append(template_comment_names_gate())
             results.append(already_applied_gate())

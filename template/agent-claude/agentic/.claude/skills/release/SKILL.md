@@ -22,7 +22,7 @@ Run every gate the release PR will run, locally, against the tree being shipped.
 git fetch origin {{BASE_BRANCH}}
 git status --porcelain           # must be clean — a dirty tree grades the wrong thing
 git rev-parse HEAD origin/{{BASE_BRANCH}}   # must match
-{{CLI}} check pre-push
+./{{CLI}} check pre-push
 ```
 
 **Refuse to proceed if HEAD is not `origin/{{BASE_BRANCH}}`.** A release gate run
@@ -37,7 +37,7 @@ inside a window goes red on a calendar day, not on a commit, so nothing else her
 finds it before it does:
 
 ```bash
-{{CLI}} test clock-ahead 30      # use your product's longest date window if it is longer
+./{{CLI}} test clock-ahead 30      # use your product's longest date window if it is longer
 ```
 
 Red → stop, as above. Exit 3 is `no subject`: report it and go on. Report the
@@ -64,7 +64,7 @@ The window that is about to close is `<previous tag>..HEAD`. Get it from one
 place:
 
 ```bash
-{{CLI}} docs release-window
+./{{CLI}} docs release-window
 ```
 
 1. Spawn the documenter with `--mode=repository-report --release=<the new tag>`
@@ -138,7 +138,7 @@ Then watch for the tag Release Please publishes.
 Once the tag lands:
 
 ```bash
-{{CLI}} docs freeze-release --tag <tag>   # archive editions, re-anchor regular/, rebuild the index
+./{{CLI}} docs freeze-release --tag <tag>   # archive editions, re-anchor regular/, rebuild the index
 ```
 <!-- SCAFFOLD-IF-DIFFER {{BASE_BRANCH}} {{RELEASE_BRANCH}} -->
 

@@ -4089,6 +4089,23 @@ def pair_renames(removed: List[str], added: List[str]) -> List[Tuple[str, str]]:
     return sorted(pairs)
 
 
+#: The suite as it was before the first run of an upgrade that has not finished.
+IDS_BEFORE_NAME = "test-ids-before.json"
+
+
+def saved_test_ids(patches: Path, title: str) -> Optional[List[str]]:
+    """What a held-back run of the same upgrade (`title`) found before it wrote, or `None`.
+
+    Its own comparison may have been impossible, a landed test importing what a
+    conflicted module lacks, and by the `--ported` run its writes are on disk (mind.head).
+    """
+    try:
+        saved = json.loads((patches / IDS_BEFORE_NAME).read_text(encoding="utf-8"))
+        return list(saved["ids"]) if saved["title"] == title else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def test_id_diff(
     before: Tuple[Optional[List[str]], str], after: Tuple[Optional[List[str]], str], conflicted: List[str]
 ) -> Dict[str, Any]:
@@ -4932,7 +4949,10 @@ def main() -> int:
         # Before any write, so this is the suite the run found. Asked only when the
         # template moved a test file, which over-approximates what this run will write.
         ids_before = None
-        if not args.dry_run and any(
+        ids_saved = None if args.dry_run else saved_test_ids(patches, f"{ref} → {head_ref}")
+        if ids_saved is not None:
+            ids_before = (ids_saved, "")
+        elif not args.dry_run and any(
             rel.startswith("tests/") and sha256(path) != hashes.get(rel) for rel, path in head_files.items()
         ):
             ids_before = collect_test_ids(target)
@@ -5532,9 +5552,18 @@ def main() -> int:
         )
 
         test_ids = None
-        if ids_before and any(rel.startswith("tests/") for rel in added + updated + merged):
+        if ids_before and (ids_saved is not None or any(rel.startswith("tests/") for rel in added + updated + merged)):
             not_measured = sorted(rel for rel in pending if rel.startswith("tests/"))
             test_ids = test_id_diff(ids_before, collect_test_ids(target), not_measured)
+
+        if not args.dry_run:
+            held_ids = patches / IDS_BEFORE_NAME
+            if ids_before and ids_before[0] is not None and pending and not advanced:
+                patches.mkdir(parents=True, exist_ok=True)
+                saved = {"title": f"{ref} → {head_ref}", "ids": ids_before[0]}
+                held_ids.write_text(json.dumps(saved) + "\n", encoding="utf-8")
+            elif advanced:
+                held_ids.unlink(missing_ok=True)
 
         report = None
         # A run with base and head equal and nothing to do has no upgrade to describe, and its
@@ -5544,6 +5573,11 @@ def main() -> int:
             title = f"{ref} → {head_ref}"
             # Read before clearing nothing: `clear_sidecars` spares REPORT.md by suffix.
             previous = previous_report(patches, title)
+            if ids_saved is not None and test_id_counts(test_ids):
+                # Measured from before the first run, so it replaces that run's counts, never adds.
+                measured_keys = tuple(f"{key}:" for key in REPORT_MEASURED)
+                kept = [entry for entry in previous.get("METRICS", []) if not entry.startswith(measured_keys)]
+                previous["METRICS"] = kept
             branch = subprocess.run(
                 ["git", "-C", str(target), "branch", "--show-current"], capture_output=True, text=True
             ).stdout.strip()
