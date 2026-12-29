@@ -62,6 +62,47 @@ def checks_path(branch: str = doctor.BASE_BRANCH) -> str:
     return f"{REPO}/branches/{branch}/protection/required_status_checks"
 
 
+def test_a_branch_github_does_not_have_is_said_to_be_absent(monkeypatch):
+    """project-x: `main requires no checks` was printed green about a branch that does not exist."""
+
+    def gh_api(path: str):
+        absent = f"/branches/{doctor.RELEASE_BRANCH}" in path
+        raise doctor.Unreadable("gh: Branch not found (HTTP 404)" if absent else "gh: Not Found (HTTP 404)", 404)
+
+    monkeypatch.setattr(doctor, "gh_api", gh_api)
+    fact = doctor.required_checks(doctor.RELEASE_BRANCH)
+    assert fact.state == doctor.NOT_APPLICABLE and "no branch called" in fact.detail
+    if doctor.BASE_BRANCH != doctor.RELEASE_BRANCH:
+        fact = doctor.backmerge()
+        assert fact.state == doctor.NOT_APPLICABLE and doctor.RELEASE_BRANCH in fact.detail
+        assert doctor.required_checks(doctor.BASE_BRANCH).state == doctor.OK, "an unprotected branch exists"
+
+
+@pytest.mark.parametrize(
+    ("recorded", "actual", "state"),
+    [
+        ("private", "PUBLIC", "PROBLEM"),
+        ("public", "public", "OK"),
+        (None, "public", "NOT_APPLICABLE"),
+        ("private", None, "UNKNOWN"),
+    ],
+)
+def test_a_recorded_visibility_github_disagrees_with_is_a_problem(monkeypatch, recorded, actual, state):
+    """proto-pilot went public, and its badge and its next upgrade still said private."""
+    monkeypatch.setattr(doctor.manifest, "recorded_arg", lambda flag: recorded)
+    fact = doctor.recorded_visibility({"visibility": actual})
+    assert fact.state == getattr(doctor, state)
+    assert state != "PROBLEM" or "--set-arg visibility=public" in fact.detail
+
+
+def test_a_recorded_argument_is_read_in_both_spellings(tmp_path):
+    path = tmp_path / "m.json"
+    path.write_text('{"args": ["--name", "x", "--visibility=internal"]}', encoding="utf-8")
+    read = doctor.manifest.recorded_arg
+    assert (read("--name", path), read("--visibility", path), read("--absent", path)) == ("x", "internal", None)
+    assert read("--name", tmp_path / "gone.json") is None
+
+
 def test_a_default_branch_other_than_the_base_is_a_problem(monkeypatch):
     stub(monkeypatch, {REPO: {"default_branch": "elsewhere"}})
     assert doctor.default_branch().state == doctor.PROBLEM
