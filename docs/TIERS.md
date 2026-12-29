@@ -145,3 +145,31 @@ bin/skeletor-new . --tier governed --force \
 Pass the **same** substitution values, or the overlay will render placeholders
 differently from the files already there. Review the diff before committing:
 `--force` overwrites files a later overlay also ships.
+
+---
+
+## Moving down a tier
+
+A tier nobody maintains is the cost this page opens with, and it can be undone:
+
+```bash
+bin/skeletor-upgrade ../my-project --to-tier core --dry-run   # what goes, what stays
+bin/skeletor-upgrade ../my-project --to-tier core
+```
+
+It moves the tier and nothing else. Both sides render at the skeletor version the
+tree already records, so take any upgrade first, as its own commit.
+
+- **A file you never edited is deleted**, if the lower tier does not ship it.
+- **A file you edited is kept and named.** It is yours from then on. The job
+  registry is usually one, and it imports files that go away, so to delete it
+  too, name it: `--drop scripts/reporting/jobs.py`.
+- **A live crontab line that runs a command going away stops the run** before
+  anything is written. Only your own crontab is read: a cloud schedule or a
+  dashboard that calls `./<cli> report` is yours to find.
+- **A conflict deletes nothing** and leaves the tier as it was. Port the file,
+  then run the command it prints.
+
+It ends by running the tree's own `check pre-push`. Nothing is committed, and a
+red gate is reported rather than rolled back: usually a link or a comment of
+yours that names something that has gone.

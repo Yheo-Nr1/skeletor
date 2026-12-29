@@ -91,6 +91,7 @@ bin/skeletor-upgrade ../target
 bin/skeletor-upgrade ../target --ported   # I resolved the conflicts; advance the base
 bin/skeletor-upgrade ../target --ported-path a --ported-path b   # the same, holding if one is unnamed
 bin/skeletor-upgrade ../target --ref v0.24.0   # pin the head render to a released tag
+bin/skeletor-upgrade ../target --to-tier core --dry-run   # move DOWN a tier; docs/TIERS.md
 bin/skeletor-upgrade ../target --rehearse      # dry run, then the tree's own gates and hooks before/after, in a worktree
 ```
 
