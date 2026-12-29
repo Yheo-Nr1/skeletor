@@ -16409,6 +16409,10 @@ def adopter_tree_gate(tier: str, workdir: Path, venv_python: Path, pyright_ok: b
             tier,
             "--language",
             "python",
+            # Not the default, which every other tree here records: v0.107.0's doctor test
+            # compared a stubbed private repository with the tree's own record.
+            "--visibility",
+            "internal",
         ],
         cwd=workdir,
     )

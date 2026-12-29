@@ -339,6 +339,8 @@ def test_every_long_lived_branch_has_its_required_checks_asked(monkeypatch):
 def test_an_inapplicable_fact_is_listed_and_not_counted(monkeypatch):
     monkeypatch.setattr(doctor, "RELEASE_CONFIG", doctor.RELEASE_CONFIG.with_name("absent.json"))
     monkeypatch.setattr(doctor, "CODEOWNERS", GITHUB_DIR / "absent-CODEOWNERS")
+    # The stubbed repository is private, and this tree may record otherwise.
+    monkeypatch.setattr(doctor.manifest, "recorded_arg", lambda flag: "private")
     # This tree may own its dependabot.yml, so the labels it names are stubbed too.
     monkeypatch.setattr(doctor.repo_settings, "labels_wanted", lambda _github: ["dependencies"])
     unprotected = {checks_path(): 404, checks_path(doctor.RELEASE_BRANCH): 404}
