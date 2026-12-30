@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.paths import PROJECT_ROOT  # noqa: E402
 from scripts.reporting import agent_runner, run_ledger, shellout  # noqa: E402
-from scripts.reporting.jobs import JOBS_BY_KEY  # noqa: E402
+from scripts.reporting.jobs import JOBS_BY_KEY, SeatError  # noqa: E402
 
 KEY = "maintain"
 
@@ -31,11 +31,14 @@ def main() -> int:
     argv = [str(PROJECT_ROOT / "bin" / "skeletor-maintain"), "--agent"]
     if agent_runner.dry_run():
         argv.append("--dry-run")
-    done = shellout.run(argv, cwd=str(PROJECT_ROOT), env=agent_runner.agent_env(KEY))
+    try:
+        code = shellout.run(argv, cwd=str(PROJECT_ROOT), env=agent_runner.agent_env(KEY)).returncode
+        reason = f"bin/skeletor-maintain exited {code}; the cron log has its output" if code else ""
+    except SeatError as error:
+        code, reason = 1, str(error)
     if agent_runner.dry_run():
-        return done.returncode
-    outcome = "ok" if done.returncode == 0 else "failed"
-    reason = "" if outcome == "ok" else f"bin/skeletor-maintain exited {done.returncode}; the cron log has its output"
+        return code
+    outcome = "failed" if code else "ok"
     branch = agent_runner.current_branch() or ""
     run_ledger.record(
         run_ledger.Run(
@@ -43,7 +46,7 @@ def main() -> int:
         )
     )
     agent_runner.heartbeat(os.environ.get(job.heartbeat_var or ""), "up" if outcome == "ok" else "down")
-    return done.returncode
+    return code
 
 
 if __name__ == "__main__":
