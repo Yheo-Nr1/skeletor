@@ -430,6 +430,13 @@ SCHEDULE["agent-task"] = ("Wed 04:15", "15 4 * * 3")
 SCHEDULE["agent-fix"] = ("Wed 05:15", "15 5 * * 3")
 
 
+# Scheduled jobs run as the team seat. The host's `with-seat` command puts its token in
+# the job's environment; .env.example declares the name.
+SEATS += (Seat("team3", "the automation seat", "REPORTING_CLAUDE_OAUTH_TOKEN_TEAM3"),)
+CRON_SEAT = "team3"
+CRON_WRAPPER = "$HOME/.local/bin/with-seat team3"
+
+
 # ── Skeletor's again below this line ─────────────────────────────────────────
 #
 # The space is bounded on both sides for the reason `scripts/paths.py` measures:
